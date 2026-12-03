@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>お絵描きボード</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#eceae4,#1b1c1f);--tray:light-dark(#f6f5f1,#26272b);--ink:light-dark(#1d1f24,#ecebe6);--mute:light-dark(#6b6d73,#a3a5ab);--line:light-dark(#d9d6cd,#3a3b40);--acc:#e0462b;--paper:#fbfaf6}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 "Zen Kaku Gothic New",system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+.tray{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:8px 12px;background:var(--tray);border-bottom:1px solid var(--line)}
+.grp{display:flex;align-items:center;gap:6px}
+.grp>span{font-size:13px;color:var(--mute);white-space:nowrap}
+button{font:inherit;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:8px;min-height:40px;min-width:40px;padding:0 12px;cursor:pointer}
+button:hover{border-color:var(--mute)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button[aria-pressed=true]{background:var(--ink);color:var(--tray);border-color:var(--ink)}
+button:disabled{opacity:.35;cursor:default}
+button.main{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}
+.sw{width:30px;height:30px;min-width:30px;min-height:30px;padding:0;border-radius:50%;border:2px solid var(--tray);box-shadow:0 0 0 1px var(--line)}
+.sw[aria-pressed=true]{box-shadow:0 0 0 2px var(--ink)}
+input[type=range]{width:96px;accent-color:var(--acc)}
+input[type=text]{font:inherit;font-size:16px;color:var(--ink);background:var(--tray);border:1px solid var(--line);border-radius:8px;min-height:44px;padding:0 12px;width:100%}
+.val{font-size:13px;width:2.2em;text-align:right;font-variant-numeric:tabular-nums}
+.danger.armed{background:var(--acc);border-color:var(--acc);color:#fff}
+.status{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mute);white-space:nowrap}
+.dot{width:9px;height:9px;border-radius:50%;background:#aaa;flex:none}
+.status.on .dot{background:#1f8a4c}.status.err .dot{background:var(--acc)}
+.who{display:flex;gap:4px}.who span{font-size:12px;color:#fff;padding:2px 7px;border-radius:10px;background:var(--c)}
+.desk{flex:1;position:relative}
+.sheet{position:absolute;background:var(--paper) radial-gradient(circle,#d7d4ca 1px,transparent 1.2px) 0 0/var(--g,24px) var(--g,24px);border-radius:4px;box-shadow:0 1px 0 #0000000d,0 8px 24px -12px #0000004d;overflow:hidden}
+.sheet canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+.cur{position:absolute;left:0;top:0;pointer-events:none}
+.cur i{display:block;width:10px;height:10px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px #0004;background:var(--c)}
+.cur b{position:absolute;left:12px;top:8px;font:700 12px/1 "Zen Kaku Gothic New",sans-serif;color:#fff;background:var(--c);padding:3px 6px;border-radius:5px;white-space:nowrap}
+.hud{position:absolute;left:10px;bottom:10px;font-size:12px;color:#55575d;background:#fbfaf6e6;padding:4px 10px;border-radius:6px;pointer-events:none;font-variant-numeric:tabular-nums}
+.hud b{color:var(--acc)}
+.gate{position:fixed;inset:0;background:#0007;display:grid;place-items:center;padding:16px;z-index:10}
+.gate[hidden]{display:none}
+.card{background:var(--tray);color:var(--ink);border-radius:14px;padding:24px;width:min(420px,100%);display:grid;gap:14px;box-shadow:0 20px 50px -20px #000a}
+.card h1{font-size:24px;margin:0;line-height:1.2}
+.card p{margin:0;color:var(--mute);font-size:14px}
+.row{display:flex;gap:8px}
+.share{display:flex;gap:8px;align-items:center}
+.share code{font-size:13px;background:var(--bg);padding:8px 10px;border-radius:8px;overflow-x:auto;white-space:nowrap;flex:1}
+@media(max-width:600px){.tray{gap:6px 10px;padding:6px 8px}input[type=range]{width:72px}.status{margin-left:0}}
+</style>
+</head>
+<body>
+<div class="tray" role="toolbar" aria-label="道具">
+  <div class="grp"><button id="tPen" aria-pressed="true">ペン</button><button id="tEra" aria-pressed="false">消しゴム</button></div>
+  <div class="grp" id="colors" aria-label="色"></div>
+  <div class="grp"><span>太さ</span><input id="size" type="range" min="1" max="40" value="6"><span class="val" id="sizeV">6</span></div>
+  <div class="grp"><span>手ぶれ補正</span><input id="stab" type="range" min="0" max="10" value="3"><span class="val" id="stabV">3</span></div>
+  <div class="grp">
+    <button id="press" aria-pressed="true">筆圧</button>
+    <button id="penOnly" aria-pressed="false" title="ペンを使うと指タッチを無視します">ペンのみ</button>
+  </div>
+  <div class="grp">
+    <button id="undo" disabled title="自分の線を戻す（Ctrl+Z）">戻す</button>
+    <button id="redo" disabled title="Ctrl+Shift+Z">やり直す</button>
+    <button id="clear" class="danger" title="全員の線を消します">全消去</button>
+    <button id="png">画像で保存</button>
+    <button id="invite">招待リンク</button>
+  </div>
+  <div class="status" id="status"><span class="dot"></span><span id="stTxt">準備中…</span><span class="who" id="who"></span></div>
+</div>
+<div class="desk" id="desk"><div class="sheet" id="sheet"><canvas id="cv"></canvas><div id="curs"></div><div class="hud" id="hud">ペンで描いてみてください</div></div></div>
+
+<div class="gate" id="gate">
+  <div class="card">
+    <h1 id="gTitle">お絵描きボード</h1>
+    <p id="gText">アカウント登録なしで、ブラウザだけで一緒に描けます。</p>
+    <label>表示する名前<input type="text" id="name" maxlength="16" placeholder="例：たなか"></label>
+    <div class="row" id="gBtns"><button class="main" id="mkRoom">部屋を作る</button></div>
+    <p id="gErr" style="color:var(--acc)"></p>
+  </div>
+</div>
+<div class="gate" id="inv" hidden>
+  <div class="card">
+    <h1>招待リンク</h1>
+    <p>このリンクを相手に送ってください。開いて名前を入れるだけで参加できます。部屋を作った人がページを閉じると、部屋は終わります。</p>
+    <div class="share"><code id="link"></code><button id="copy">コピー</button></div>
+    <button id="invClose">閉じる</button>
+  </div>
+</div>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+{
+const BW=1600,BH=1000,PFX='krt-board-';
+const $=id=>document.getElementById(id);
+const cv=$('cv'),ctx=cv.getContext('2d'),sheet=$('sheet'),desk=$('desk'),hud=$('hud');
+const COLORS=['#1d1f24','#2456c9','#e0462b','#1f8a4c','#f0a020','#8a4fd1'];
+const ME_COLORS=['#2456c9','#e0462b','#1f8a4c','#d68a00','#8a4fd1','#c2187a','#0f8a8a'];
+const S={tool:'pen',color:COLORS[0],size:6,stab:3,press:true,penOnly:false,name:''};
+const ls={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+Object.assign(S,ls.get('board-settings',{}));
+const save=()=>ls.set('board-settings',S);
+const myColor=ME_COLORS[Math.floor(Math.random()*ME_COLORS.length)];
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+
+let strokes=[],live=new Map(),cur=null,mine=[],redoStack=[];
+let dpr=1,sc=1,sm=null,penSeen=false;
+let peer=null,isHost=false,room='',conns=new Map(),hostConn=null,people=new Map();
+
+/* ---------- 描画 ---------- */
+const width=(s,p)=>s.press?Math.max(.6,s.size*(.12+.88*Math.pow(p,1.2))):s.size;
+const mid=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2,p:(a.p+b.p)/2});
+function setup(s,c=ctx,k=dpr*sc){c.setTransform(k,0,0,k,0,0);c.strokeStyle=s.color;c.fillStyle=s.color;c.lineCap='round';c.lineJoin='round';c.globalCompositeOperation=s.tool==='era'?'destination-out':'source-over'}
+function quad(s,a,b,c,g=ctx,k=sc){
+  const len=(Math.hypot(b.x-a.x,b.y-a.y)+Math.hypot(c.x-b.x,c.y-b.y))*k;
+  const n=Math.max(1,Math.ceil(len/1.2));let px=a.x,py=a.y;
+  for(let i=1;i<=n;i++){const t=i/n,u=1-t;
+    const x=u*u*a.x+2*u*t*b.x+t*t*c.x,y=u*u*a.y+2*u*t*b.y+t*t*c.y,p=a.p+(c.p-a.p)*t;
+    g.lineWidth=width(s,p);g.beginPath();g.moveTo(px,py);g.lineTo(x,y);g.stroke();px=x;py=y}
+}
+function seg(s,k,g=ctx,K=sc,D=dpr){
+  const P=s.pts;setup(s,g,D*K);
+  if(k===0){g.beginPath();g.arc(P[0].x,P[0].y,width(s,P[0].p)/2,0,Math.PI*2);g.fill();return}
+  quad(s,k===1?P[0]:mid(P[k-2],P[k-1]),P[k-1],mid(P[k-1],P[k]),g,K);
+}
+function tail(s,g=ctx,K=sc,D=dpr){const P=s.pts,n=P.length;if(n<2)return;setup(s,g,D*K);quad(s,mid(P[n-2],P[n-1]),P[n-1],P[n-1],g,K)}
+function drawStroke(s,g,K,D){for(let k=0;k<s.pts.length;k++)seg(s,k,g,K,D);if(s.done!==false)tail(s,g,K,D)}
+function redraw(){ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cv.width,cv.height);strokes.forEach(s=>drawStroke(s));live.forEach(s=>drawStroke(s));if(cur)drawStroke(cur)}
+function fit(){
+  const W=desk.clientWidth-16,H=desk.clientHeight-16;sc=Math.max(.05,Math.min(W/BW,H/BH));
+  const w=Math.round(BW*sc),h=Math.round(BH*sc);
+  Object.assign(sheet.style,{width:w+'px',height:h+'px',left:Math.round((desk.clientWidth-w)/2)+'px',top:Math.round((desk.clientHeight-h)/2)+'px'});
+  sheet.style.setProperty('--g',(36*sc).toFixed(1)+'px');
+  dpr=window.devicePixelRatio||1;cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr);redraw();
+}
+new ResizeObserver(fit).observe(desk);
+
+/* ---------- データ形式と検証 ---------- */
+const COLOR_RE=/^#[0-9a-f]{6}$/i,ID_RE=/^[a-z0-9]{4,24}$/;
+function packPts(P,from=0){const a=[];for(let i=from;i<P.length;i++){const q=P[i];a.push(Math.round(q.x*10)/10,Math.round(q.y*10)/10,Math.round(q.p*100)/100)}return a}
+function unpackPts(a){const P=[];if(!Array.isArray(a))return P;const n=Math.min(a.length,60000);
+  for(let i=0;i+2<n;i+=3){const x=+a[i],y=+a[i+1],p=+a[i+2];if(isFinite(x)&&isFinite(y)&&isFinite(p))P.push({x,y,p:Math.min(1,Math.max(0,p))})}return P}
+function style(d){if(!d||typeof d!=='object')return null;
+  return{tool:d.tool==='era'?'era':'pen',color:COLOR_RE.test(d.color)?d.color:'#1d1f24',size:Math.min(120,Math.max(.5,+d.size||6)),press:!!d.press}}
+const pack=s=>({id:s.id,tool:s.tool,color:s.color,size:s.size,press:s.press,pts:packPts(s.pts)});
+function unpack(d){if(!d||!ID_RE.test(d.id))return null;const st=style(d);const pts=unpackPts(d.pts);if(!st||!pts.length)return null;return{id:d.id,...st,pts}}
+const cleanName=n=>String(n||'').slice(0,16)||'だれか';
+
+/* ---------- 入力 ---------- */
+let rateN=0,rateT=0,frames=0,sent=0,flushT=0;
+function toPt(e){const r=cv.getBoundingClientRect();let p=e.pressure;if(e.pointerType==='mouse'||!p)p=.55;return{x:(e.clientX-r.left)/sc,y:(e.clientY-r.top)/sc,p}}
+function addPoint(raw){
+  const P=cur.pts;let q=raw;
+  if(S.stab>0){const k=Math.min(.92,S.stab*.085);
+    sm=sm?{x:sm.x+(raw.x-sm.x)*(1-k),y:sm.y+(raw.y-sm.y)*(1-k),p:sm.p+(raw.p-sm.p)*(1-k*.5)}:{...raw};q={...sm}}
+  const L=P[P.length-1];if(L&&Math.hypot(q.x-L.x,q.y-L.y)*sc<.4)return;
+  P.push(q);seg(cur,P.length-1);
+}
+function flush(end){
+  if(!cur)return;
+  while(sent<cur.pts.length||end){
+    const to=Math.min(cur.pts.length,sent+150),last=end&&to>=cur.pts.length;
+    send({k:'live',id:cur.id,s:{tool:cur.tool,color:cur.color,size:cur.size,press:cur.press},i:sent,p:packPts(cur.pts.slice(0,to),sent),e:last});
+    sent=to;if(last)break;
+  }
+}
+cv.addEventListener('pointerdown',e=>{
+  if(e.pointerType==='pen')penSeen=true;
+  if(e.pointerType==='touch'&&S.penOnly&&penSeen)return;
+  if(e.button>0&&e.pointerType==='mouse')return;
+  cv.setPointerCapture(e.pointerId);
+  cur={id:uid(),tool:S.tool,color:S.color,size:S.tool==='era'?S.size*2.5:S.size,press:S.press&&S.tool==='pen',pts:[],done:false,pid:e.pointerId};
+  sm=null;rateN=0;frames=0;sent=0;rateT=performance.now();addPoint(toPt(e));
+  clearInterval(flushT);flushT=setInterval(()=>flush(false),60);
+});
+cv.addEventListener('pointermove',e=>{
+  if(!cur){cursor(e);return}
+  if(e.pointerId!==cur.pid)return;
+  const evs=e.getCoalescedEvents?e.getCoalescedEvents():[]; // 間引かれた中間点もすべて拾う
+  const list=evs.length?evs:[e];frames++;rateN+=list.length;list.forEach(ev=>addPoint(toPt(ev)));
+  const dt=(performance.now()-rateT)/1000;
+  if(dt>.25)hud.innerHTML=`取得した点 <b>${Math.round(rateN/dt)}</b> 点/秒 （画面更新ごとなら ${Math.round(frames/dt)} 点/秒）`;
+  cursor(e);
+});
+function end(e){
+  if(!cur||e.pointerId!==cur.pid)return;
+  if(sm){const r=toPt(e);for(let i=0;i<S.stab*2;i++)addPoint(r)}
+  tail(cur);cur.done=true;clearInterval(flushT);flush(true);
+  const s=cur;delete s.pid;cur=null;strokes.push(s);mine.push(s.id);redoStack=[];
+  send({k:'add',st:pack(s)});changed();ui();
+}
+cv.addEventListener('pointerup',end);cv.addEventListener('pointercancel',end);
+cv.addEventListener('pointerleave',()=>send({k:'cur',x:null}));
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+let lastCur=0;
+function cursor(e){const now=performance.now();if(now-lastCur<70)return;lastCur=now;const q=toPt(e);send({k:'cur',x:Math.round(q.x),y:Math.round(q.y)})}
+
+/* ---------- 操作 ---------- */
+function removeIds(ids){const set=new Set(ids);const before=strokes.length;strokes=strokes.filter(s=>!set.has(s.id));ids.forEach(id=>live.delete(id));if(strokes.length!==before)redraw()}
+function undo(){const id=mine.pop();if(!id)return;const s=strokes.find(x=>x.id===id);if(s)redoStack.push(s);removeIds([id]);send({k:'del',ids:[id]});changed();ui()}
+function redo(){const s=redoStack.pop();if(!s)return;strokes.push(s);mine.push(s.id);drawStroke(s);send({k:'add',st:pack(s)});changed();ui()}
+function clearAll(){strokes=[];live.clear();mine=[];redoStack=[];redraw();send({k:'clear'});changed();ui()}
+function changed(){if(isHost){clearTimeout(changed.t);changed.t=setTimeout(()=>ls.set('board-room-'+room,strokes.map(pack)),800)}}
+
+/* ---------- 通信（部屋を作った人が中継役） ---------- */
+function send(m){
+  if(isHost){m.from=peer&&peer.id;m.name=S.name;m.c=myColor;conns.forEach(c=>{if(c.open)c.send(m)})}
+  else if(hostConn&&hostConn.open)hostConn.send(m);
+}
+function apply(m){ // 受け取ったメッセージを画面に反映（m.from は中継役が付けた送信者）
+  if(!m||typeof m!=='object')return;
+  if(m.k==='live'){
+    if(typeof m.id!=='string'||!ID_RE.test(m.id)||strokes.some(s=>s.id===m.id))return;
+    let s=live.get(m.id);if(!s){const st=style(m.s);if(!st)return;s={id:m.id,...st,pts:[],done:false};live.set(m.id,s)}
+    s.seen=Date.now();const start=s.pts.length;unpackPts(m.p).forEach(q=>s.pts.push(q));
+    for(let k=start;k<s.pts.length;k++)seg(s,k);if(m.e){s.done=true;tail(s)}
+  }else if(m.k==='add'){const s=unpack(m.st);if(!s||strokes.some(x=>x.id===s.id))return;const wasLive=live.delete(s.id);strokes.push(s);if(!wasLive)drawStroke(s);changed()}
+  else if(m.k==='del'){if(Array.isArray(m.ids))removeIds(m.ids.filter(x=>typeof x==='string').slice(0,500));changed()}
+  else if(m.k==='clear'){strokes=[];live.clear();redraw();mine=[];redoStack=[];ui();changed()}
+  else if(m.k==='cur'){showCursor(m.from,m.x,m.y,m.name,m.c)}
+  else if(m.k==='init'){strokes=(Array.isArray(m.strokes)?m.strokes:[]).map(unpack).filter(Boolean);redraw()}
+  else if(m.k==='people'){people=new Map((Array.isArray(m.list)?m.list:[]).slice(0,50).map(p=>[String(p.id),{name:cleanName(p.name),c:COLOR_RE.test(p.c)?p.c:'#888'}]));renderPeople()}
+  else if(m.k==='bye'){showCursor(m.from,null)}
+}
+setInterval(()=>{const now=Date.now();let g=false;live.forEach((s,id)=>{if(now-(s.seen||0)>15000){live.delete(id);g=true}});if(g)redraw()},5000);
+
+const cursors=new Map();
+function showCursor(id,x,y,name,c){
+  if(typeof id!=='string'||(peer&&id===peer.id))return;
+  let el=cursors.get(id);
+  if(typeof x!=='number'||typeof y!=='number'){if(el){el.remove();cursors.delete(id)}return}
+  if(!el){el=document.createElement('div');el.className='cur';el.append(document.createElement('i'),document.createElement('b'));$('curs').append(el);cursors.set(id,el)}
+  el.style.setProperty('--c',COLOR_RE.test(c)?c:'#2456c9');el.lastChild.textContent=cleanName(name);
+  el.style.transform=`translate(${Math.min(BW,Math.max(0,x))*sc-5}px,${Math.min(BH,Math.max(0,y))*sc-5}px)`;
+}
+function renderPeople(){
+  const w=$('who');w.textContent='';
+  people.forEach(p=>{const s=document.createElement('span');s.style.setProperty('--c',p.c);s.textContent=p.name;w.append(s)});
+  status(`共有中・${people.size}人`,'on');
+}
+function hostPeople(){
+  const list=[{id:peer.id,name:S.name,c:myColor}];
+  conns.forEach(c=>{if(c.open)list.push({id:c.peer,name:cleanName(c.meta_name),c:c.meta_c})});
+  people=new Map(list.map(p=>[p.id,{name:cleanName(p.name),c:p.c}]));renderPeople();
+  conns.forEach(c=>{if(c.open)c.send({k:'people',list})});
+}
+function status(t,cls){$('status').className='status'+(cls?' '+cls:'');$('stTxt').textContent=t}
+function link(){return location.href.split('#')[0]+'#'+room}
+
+function startHost(code){
+  isHost=true;room=code;
+  strokes=(ls.get('board-room-'+room,[])||[]).map(unpack).filter(Boolean);mine=[];redraw();
+  peer=new Peer(PFX+room,{debug:0});
+  status('部屋を準備中…');
+  peer.on('open',()=>{history.replaceState(null,'','#'+room);hostPeople();$('gate').hidden=true;openInvite()});
+  peer.on('error',err=>{
+    if(err.type==='unavailable-id'){ // 再読み込み直後は古い接続が残っていることがあるので少し待って再挑戦
+      startHost.tries=(startHost.tries||0)+1;
+      if(startHost.tries<6){status('部屋を作り直しています…');peer.destroy();setTimeout(()=>startHost(code),3000)}
+      else startGuest(code);
+      return}
+    status('接続エラー：'+(err.type||'不明'),'err')});
+  peer.on('connection',c=>{
+    c.on('data',m=>{
+      if(!m||typeof m!=='object')return;
+      if(m.k==='hello'){c.meta_name=cleanName(m.name);c.meta_c=COLOR_RE.test(m.c)?m.c:'#888';c.send({k:'init',strokes:strokes.map(pack)});hostPeople();return}
+      m.from=c.peer;m.name=c.meta_name;m.c=c.meta_c; // 送信者情報は中継役が付け直す
+      apply(m);conns.forEach(o=>{if(o!==c&&o.open)o.send(m)});
+    });
+    c.on('open',()=>conns.set(c.peer,c));
+    c.on('close',()=>{conns.delete(c.peer);showCursor(c.peer,null);conns.forEach(o=>{if(o.open)o.send({k:'bye',from:c.peer})});hostPeople()});
+  });
+}
+function startGuest(code){
+  isHost=false;room=code;if(peer&&!peer.destroyed)peer.destroy();
+  peer=new Peer({debug:0});status('部屋に接続中…');
+  peer.on('open',()=>{
+    hostConn=peer.connect(PFX+room,{reliable:true,serialization:'json'});
+    const to=setTimeout(()=>{if(!hostConn.open)fail('部屋が見つかりません。部屋を作った人がページを開いているか確認してください。')},12000);
+    hostConn.on('open',()=>{clearTimeout(to);hostConn.send({k:'hello',name:S.name,c:myColor});$('gate').hidden=true});
+    hostConn.on('data',apply);
+    hostConn.on('close',()=>fail('部屋を作った人が退出したため、部屋が終わりました。描いた絵は「画像で保存」で残せます。',true));
+  });
+  peer.on('error',err=>{if(err.type==='peer-unavailable')fail('部屋が見つかりません。部屋を作った人がページを開いているか確認してください。');else status('接続エラー：'+(err.type||'不明'),'err')});
+}
+function fail(msg,keep){status('切断されました','err');$('who').textContent='';cursors.forEach(el=>el.remove());cursors.clear();
+  if(keep){hud.textContent=msg;return}
+  $('gate').hidden=false;$('gErr').textContent=msg}
+
+/* ---------- 入口 ---------- */
+const code=(location.hash.slice(1).match(/^[a-z0-9]{6,12}$/)||[])[0];
+$('name').value=S.name||'';
+if(code){$('gTitle').textContent='部屋に参加';$('gText').textContent='名前を入れて「参加する」を押してください。';$('mkRoom').textContent='参加する'}
+$('mkRoom').onclick=()=>{
+  const n=$('name').value.trim();if(!n){$('gErr').textContent='名前を入れてください';$('name').focus();return}
+  S.name=n.slice(0,16);save();$('gErr').textContent='';
+  if(typeof Peer==='undefined'){$('gErr').textContent='通信ライブラリを読み込めませんでした。ネットワークを確認して再読み込みしてください。';return}
+  if(code){
+    // 自分が作った部屋なら作り直す（再読み込み時）、そうでなければ参加
+    if(ls.get('board-host',null)===code)startHost(code);else startGuest(code);
+  }else{const c=Math.random().toString(36).slice(2,10).replace(/[^a-z0-9]/g,'').padEnd(8,'x');ls.set('board-host',c);startHost(c)}
+};
+$('name').addEventListener('keydown',e=>{if(e.key==='Enter')$('mkRoom').click()});
+function openInvite(){$('link').textContent=link();$('inv').hidden=false}
+$('invite').onclick=()=>{if(room)openInvite()};
+$('invClose').onclick=()=>{$('inv').hidden=true};
+$('copy').onclick=()=>{navigator.clipboard.writeText(link()).then(()=>{$('copy').textContent='コピーしました'},()=>{$('copy').textContent='選択してコピーしてください'})};
+$('png').onclick=()=>{
+  const k=2,c=document.createElement('canvas');c.width=BW*k;c.height=BH*k;const g=c.getContext('2d');
+  const ink=document.createElement('canvas');ink.width=c.width;ink.height=c.height;const gi=ink.getContext('2d');
+  strokes.forEach(s=>drawStroke(s,gi,1,k));
+  g.fillStyle='#ffffff';g.fillRect(0,0,c.width,c.height);g.drawImage(ink,0,0);
+  c.toBlob(b=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='board-'+new Date().toLocaleDateString('sv')+'.png';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)});
+};
+
+/* ---------- 道具 ---------- */
+$('colors').innerHTML=COLORS.map(c=>`<button class="sw" style="background:${c}" data-c="${c}" aria-label="色 ${c}"></button>`).join('');
+$('colors').addEventListener('click',e=>{const b=e.target.closest('[data-c]');if(!b)return;S.color=b.dataset.c;S.tool='pen';ui()});
+$('tPen').onclick=()=>{S.tool='pen';ui()};$('tEra').onclick=()=>{S.tool='era';ui()};
+$('size').oninput=e=>{S.size=+e.target.value;ui()};$('stab').oninput=e=>{S.stab=+e.target.value;ui()};
+$('press').onclick=()=>{S.press=!S.press;ui()};$('penOnly').onclick=()=>{S.penOnly=!S.penOnly;ui()};
+$('undo').onclick=undo;$('redo').onclick=redo;
+let armT=0;$('clear').onclick=()=>{const b=$('clear');
+  if(!b.classList.contains('armed')){b.classList.add('armed');b.textContent='全員分消えます・もう一度';clearTimeout(armT);armT=setTimeout(()=>{b.classList.remove('armed');b.textContent='全消去'},3000);return}
+  clearTimeout(armT);b.classList.remove('armed');b.textContent='全消去';clearAll()};
+document.addEventListener('keydown',e=>{if(!(e.ctrlKey||e.metaKey)||e.key.toLowerCase()!=='z'||e.target.tagName==='INPUT')return;e.preventDefault();e.shiftKey?redo():undo()});
+function ui(){
+  $('tPen').setAttribute('aria-pressed',S.tool==='pen');$('tEra').setAttribute('aria-pressed',S.tool==='era');
+  document.querySelectorAll('.sw').forEach(b=>b.setAttribute('aria-pressed',S.tool==='pen'&&b.dataset.c===S.color));
+  $('size').value=S.size;$('sizeV').textContent=S.size;$('stab').value=S.stab;$('stabV').textContent=S.stab;
+  $('press').setAttribute('aria-pressed',S.press);$('penOnly').setAttribute('aria-pressed',S.penOnly);
+  $('undo').disabled=!mine.length;$('redo').disabled=!redoStack.length;save();
+}
+ui();
+}
+</script>
+</body>
+</html>
