@@ -65,6 +65,7 @@ input[type=text]{font:inherit;font-size:16px;color:var(--ink);background:var(--t
     <button id="clear" class="danger" title="全員の線を消します">全消去</button>
     <button id="png">画像で保存</button>
     <button id="invite">招待リンク</button>
+    <button id="newRoom" class="danger" title="今の部屋を抜けて、新しい部屋を作ります">新しい部屋</button>
   </div>
   <div class="status" id="status"><span class="dot"></span><span id="stTxt">準備中…</span><span class="who" id="who"></span></div>
 </div>
@@ -75,6 +76,7 @@ input[type=text]{font:inherit;font-size:16px;color:var(--ink);background:var(--t
     <h1 id="gTitle">お絵描きボード</h1>
     <p id="gText">アカウント登録なしで、ブラウザだけで一緒に描けます。</p>
     <label>表示する名前<input type="text" id="name" maxlength="16" placeholder="例：たなか"></label>
+    <label>合言葉<input type="text" id="pass" maxlength="32" placeholder="なしでも作れます" autocomplete="off"></label>
     <div class="row" id="gBtns"><button class="main" id="mkRoom">部屋を作る</button></div>
     <p id="gErr" style="color:var(--acc)"></p>
   </div>
@@ -82,7 +84,7 @@ input[type=text]{font:inherit;font-size:16px;color:var(--ink);background:var(--t
 <div class="gate" id="inv" hidden>
   <div class="card">
     <h1>招待リンク</h1>
-    <p>このリンクを相手に送ってください。開いて名前を入れるだけで参加できます。部屋を作った人がページを閉じると、部屋は終わります。</p>
+    <p>このリンクを相手に送ってください。開いて名前を入れるだけで参加できます。合言葉を決めた場合は、リンクとは別の方法（口頭や別のチャット）で伝えてください。部屋を作った人がページを閉じると、部屋は終わります。</p>
     <div class="share"><code id="link"></code><button id="copy">コピー</button></div>
     <button id="invClose">閉じる</button>
   </div>
@@ -105,6 +107,7 @@ const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 
 let strokes=[],live=new Map(),cur=null,mine=[],redoStack=[];
 let dpr=1,sc=1,sm=null,penSeen=false;
+let roomPass='',denied=false;
 let peer=null,isHost=false,room='',conns=new Map(),hostConn=null,people=new Map();
 
 /* ---------- 描画 ---------- */
@@ -204,7 +207,7 @@ function changed(){if(isHost){clearTimeout(changed.t);changed.t=setTimeout(()=>l
 
 /* ---------- 通信（部屋を作った人が中継役） ---------- */
 function send(m){
-  if(isHost){m.from=peer&&peer.id;m.name=S.name;m.c=myColor;conns.forEach(c=>{if(c.open)c.send(m)})}
+  if(isHost){m.from=peer&&peer.id;m.name=S.name;m.c=myColor;conns.forEach(c=>{if(c.open&&c.ok)c.send(m)})}
   else if(hostConn&&hostConn.open)hostConn.send(m);
 }
 function apply(m){ // 受け取ったメッセージを画面に反映（m.from は中継役が付けた送信者）
@@ -240,15 +243,16 @@ function renderPeople(){
 }
 function hostPeople(){
   const list=[{id:peer.id,name:S.name,c:myColor}];
-  conns.forEach(c=>{if(c.open)list.push({id:c.peer,name:cleanName(c.meta_name),c:c.meta_c})});
+  conns.forEach(c=>{if(c.open&&c.ok)list.push({id:c.peer,name:cleanName(c.meta_name),c:c.meta_c})});
   people=new Map(list.map(p=>[p.id,{name:cleanName(p.name),c:p.c}]));renderPeople();
-  conns.forEach(c=>{if(c.open)c.send({k:'people',list})});
+  conns.forEach(c=>{if(c.open&&c.ok)c.send({k:'people',list})});
 }
 function status(t,cls){$('status').className='status'+(cls?' '+cls:'');$('stTxt').textContent=t}
 function link(){return location.href.split('#')[0]+'#'+room}
 
 function startHost(code){
   isHost=true;room=code;
+  roomPass=$('pass').value.trim()||ls.get('board-pass-'+code,'')||'';ls.set('board-pass-'+code,roomPass);
   strokes=(ls.get('board-room-'+room,[])||[]).map(unpack).filter(Boolean);mine=[];redraw();
   peer=new Peer(PFX+room,{debug:0});
   status('部屋を準備中…');
@@ -263,12 +267,15 @@ function startHost(code){
   peer.on('connection',c=>{
     c.on('data',m=>{
       if(!m||typeof m!=='object')return;
-      if(m.k==='hello'){c.meta_name=cleanName(m.name);c.meta_c=COLOR_RE.test(m.c)?m.c:'#888';c.send({k:'init',strokes:strokes.map(pack)});hostPeople();return}
+      if(m.k==='hello'){
+        if(roomPass&&String(m.pass||'')!==roomPass){c.send({k:'deny'});setTimeout(()=>c.close(),300);return} // 合言葉が違う人は入れない
+        c.ok=true;c.meta_name=cleanName(m.name);c.meta_c=COLOR_RE.test(m.c)?m.c:'#888';c.send({k:'init',strokes:strokes.map(pack)});hostPeople();return}
+      if(!c.ok)return;
       m.from=c.peer;m.name=c.meta_name;m.c=c.meta_c; // 送信者情報は中継役が付け直す
-      apply(m);conns.forEach(o=>{if(o!==c&&o.open)o.send(m)});
+      apply(m);conns.forEach(o=>{if(o!==c&&o.open&&o.ok)o.send(m)});
     });
     c.on('open',()=>conns.set(c.peer,c));
-    c.on('close',()=>{conns.delete(c.peer);showCursor(c.peer,null);conns.forEach(o=>{if(o.open)o.send({k:'bye',from:c.peer})});hostPeople()});
+    c.on('close',()=>{conns.delete(c.peer);showCursor(c.peer,null);conns.forEach(o=>{if(o.open&&o.ok)o.send({k:'bye',from:c.peer})});hostPeople()});
   });
 }
 function startGuest(code){
@@ -277,9 +284,12 @@ function startGuest(code){
   peer.on('open',()=>{
     hostConn=peer.connect(PFX+room,{reliable:true,serialization:'json'});
     const to=setTimeout(()=>{if(!hostConn.open)fail('部屋が見つかりません。部屋を作った人がページを開いているか確認してください。')},12000);
-    hostConn.on('open',()=>{clearTimeout(to);hostConn.send({k:'hello',name:S.name,c:myColor});$('gate').hidden=true});
-    hostConn.on('data',apply);
-    hostConn.on('close',()=>fail('部屋を作った人が退出したため、部屋が終わりました。描いた絵は「画像で保存」で残せます。',true));
+    hostConn.on('open',()=>{clearTimeout(to);hostConn.send({k:'hello',name:S.name,c:myColor,pass:$('pass').value.trim()})});
+    hostConn.on('data',m=>{
+      if(m&&m.k==='deny'){denied=true;fail('合言葉が違います。確認してもう一度入力してください。');return}
+      if(m&&m.k==='init')$('gate').hidden=true;
+      apply(m)});
+    hostConn.on('close',()=>{if(!denied)fail('部屋を作った人が退出したため、部屋が終わりました。描いた絵は「画像で保存」で残せます。',true)});
   });
   peer.on('error',err=>{if(err.type==='peer-unavailable')fail('部屋が見つかりません。部屋を作った人がページを開いているか確認してください。');else status('接続エラー：'+(err.type||'不明'),'err')});
 }
@@ -290,10 +300,10 @@ function fail(msg,keep){status('切断されました','err');$('who').textConte
 /* ---------- 入口 ---------- */
 const code=(location.hash.slice(1).match(/^[a-z0-9]{6,12}$/)||[])[0];
 $('name').value=S.name||'';
-if(code){$('gTitle').textContent='部屋に参加';$('gText').textContent='名前を入れて「参加する」を押してください。';$('mkRoom').textContent='参加する'}
+if(code){$('gTitle').textContent='部屋に参加';$('gText').textContent='名前と、聞いている場合は合言葉を入れて「参加する」を押してください。';$('mkRoom').textContent='参加する';$('pass').placeholder='合言葉がなければ空欄'}
 $('mkRoom').onclick=()=>{
   const n=$('name').value.trim();if(!n){$('gErr').textContent='名前を入れてください';$('name').focus();return}
-  S.name=n.slice(0,16);save();$('gErr').textContent='';
+  S.name=n.slice(0,16);save();$('gErr').textContent='';denied=false;
   if(typeof Peer==='undefined'){$('gErr').textContent='通信ライブラリを読み込めませんでした。ネットワークを確認して再読み込みしてください。';return}
   if(code){
     // 自分が作った部屋なら作り直す（再読み込み時）、そうでなければ参加
@@ -303,6 +313,9 @@ $('mkRoom').onclick=()=>{
 $('name').addEventListener('keydown',e=>{if(e.key==='Enter')$('mkRoom').click()});
 function openInvite(){$('link').textContent=link();$('inv').hidden=false}
 $('invite').onclick=()=>{if(room)openInvite()};
+let armN=0;$('newRoom').onclick=()=>{const b=$('newRoom');
+  if(!b.classList.contains('armed')){b.classList.add('armed');b.textContent=isHost?'今の部屋は終わります・もう一度':'今の部屋を抜けます・もう一度';clearTimeout(armN);armN=setTimeout(()=>{b.classList.remove('armed');b.textContent='新しい部屋'},3000);return}
+  ls.set('board-host',null);if(peer)peer.destroy();location.href=location.href.split('#')[0]};
 $('invClose').onclick=()=>{$('inv').hidden=true};
 $('copy').onclick=()=>{navigator.clipboard.writeText(link()).then(()=>{$('copy').textContent='コピーしました'},()=>{$('copy').textContent='選択してコピーしてください'})};
 $('png').onclick=()=>{
